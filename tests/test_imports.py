@@ -23,6 +23,7 @@ PACKAGE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 #  discovered: on OpenEmbedded these map to python3-logging (logging),
 #  python3-io (socket, select) and python3-core (the rest)
 EXPECTED_STDLIB_IMPORTS = {
+    "errno",
     "logging",
     "os",
     "select",

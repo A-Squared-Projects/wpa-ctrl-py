@@ -13,6 +13,7 @@
 #
 # @file transport.py
 
+import errno
 import logging
 import os
 import select
@@ -42,6 +43,11 @@ DEFAULT_TIMEOUT = 5.0
 ## One datagram. Scan results on a crowded band are the big ones;
 #  wpa_supplicant itself caps replies well below this
 RECV_BUFFER = 65536
+## What a send gets when the daemon's socket has gone from under a connected
+#  client: the daemon restarted and bound a new socket at the same path, which
+#  this one is not connected to. Linux answers ENOTCONN or ECONNREFUSED;
+#  ECONNRESET is the BSD spelling
+PEER_GONE = (errno.ENOTCONN, errno.ECONNREFUSED, errno.ECONNRESET)
 
 
 ## Build the socket path for an interface
@@ -134,13 +140,21 @@ class CtrlTransport:
     def __exit__(self, exc_type, exc_value, traceback):
         self.close()
 
-    ## Send one command. No terminator: the datagram boundary is the frame
+    ## Send one command. No terminator: the datagram boundary is the frame.
+    #
+    #  A connection whose daemon has restarted can never be used again: it
+    #  stays connected to the old socket, which nothing serves. So it is
+    #  closed before raising, and the next open() connects to the new one.
+    #  The command was not delivered, so whether to send it again is the
+    #  caller's to decide
     # @param command the command text
     def send(self, command: str):
         sock = self._require_socket()
         try:
             sock.send(command.encode())
         except OSError as ex:
+            if ex.errno in PEER_GONE:
+                self.close()
             raise WpaCtrlConnectionError(f"send on {self._path}: {ex}") from ex
 
     ## Receive one datagram

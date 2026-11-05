@@ -127,6 +127,48 @@ class TestRequestReply(WpaCtrlTestCase):
         self.assertEqual(os.listdir(self.directory), ["wlan0"])
 
 
+## wpa_supplicant restarting under a supervisor binds a new socket at the same
+#  path. A connection opened before is left connected to the old one
+class TestDaemonRestart(WpaCtrlTestCase):
+
+    def restart(self, replies: dict) -> FakeSupplicant:
+        self.server.stop()
+        os.unlink(self.socket_path)
+        return self.start_server(replies)
+
+    ## The send that finds the daemon gone fails, and closes the connection
+    def test_the_first_request_after_a_restart_fails(self):
+        self.start_server({"PING": "PONG\n"})
+        client = self.make_client()
+        client.ping()
+        self.restart({"PING": "PONG\n"})
+        with self.assertRaises(WpaCtrlConnectionError):
+            client.ping()
+
+    ## The next request opens a connection to the new daemon. Nothing is
+    #  resent: the library never retries
+    def test_the_next_request_reaches_the_new_daemon(self):
+        self.start_server({"PING": "PONG\n"})
+        client = self.make_client()
+        client.ping()
+        server = self.restart({"PING": "PONG\n"})
+        with self.assertRaises(WpaCtrlConnectionError):
+            client.ping()
+        self.assertTrue(client.ping())
+        self.assertEqual(server.received, ["PING"])
+
+    ## The new daemon has no ATTACH from this client, so the client must not
+    #  claim one
+    def test_an_attached_connection_is_no_longer_attached(self):
+        self.start_server({"ATTACH": "OK\n", "PING": "PONG\n"})
+        client = self.make_client()
+        client.attach()
+        self.restart({"PING": "PONG\n"})
+        with self.assertRaises(WpaCtrlConnectionError):
+            client.ping()
+        self.assertFalse(client.attached)
+
+
 class TestParsing(WpaCtrlTestCase):
 
     def test_status(self):

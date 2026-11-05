@@ -18,7 +18,7 @@ import time
 from typing import Dict, Iterator, List, Optional
 
 from .dpp import format_params
-from .errors import WpaCtrlCommandFailed, WpaCtrlTimeout
+from .errors import WpaCtrlCommandFailed, WpaCtrlConnectionError, WpaCtrlTimeout
 from .events import Event, is_event, parse_event
 from .replies import (
     Bss,
@@ -121,7 +121,15 @@ class WpaCtrl:
         if timeout is None:
             timeout = self._timeout
         self._transport.open()
-        self._transport.send(command)
+        try:
+            self._transport.send(command)
+        except WpaCtrlConnectionError:
+            if not self._transport.connected:
+                # The daemon restarted. Its new socket has no record of an
+                # ATTACH, and nothing set aside came from it
+                self._attached = False
+                self._events = []
+            raise
         deadline = time.monotonic() + timeout
         while True:
             reply = self._transport.receive(remaining(deadline))
