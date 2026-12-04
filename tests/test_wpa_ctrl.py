@@ -12,6 +12,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import TestCase
 
@@ -125,6 +126,41 @@ class TestRequestReply(WpaCtrlTestCase):
         self.assertEqual(len(os.listdir(self.directory)), 2)
         client.close()
         self.assertEqual(os.listdir(self.directory), ["wlan0"])
+
+
+## Nothing in a reply says which command it answers, so one that arrives after
+#  its request gave up would be taken for the next request's
+class TestLateReply(WpaCtrlTestCase):
+
+    ## A daemon that answers STATUS only when told to
+    def start_slow_server(self) -> FakeSupplicant:
+        self.answer = threading.Event()
+        self.addCleanup(self.answer.set)
+
+        def status(_command):
+            self.answer.wait(5)
+            return "ssid=example\n"
+
+        return self.start_server({"ATTACH": "OK\n", "STATUS": status, "PING": "PONG\n"})
+
+    ## The late reply comes while the next request is already waiting
+    def test_it_is_not_taken_for_the_next_reply(self):
+        self.start_slow_server()
+        client = self.make_client()
+        with self.assertRaises(WpaCtrlTimeout):
+            client.request("STATUS", timeout=0.1)
+        threading.Timer(0.2, self.answer.set).start()
+        self.assertEqual(client.request("PING"), "PONG")
+        self.assertEqual(client.request("STATUS"), "ssid=example")
+
+    ## The daemon sends events to the address that attached, which is gone
+    def test_an_attached_connection_is_no_longer_attached(self):
+        self.start_slow_server()
+        client = self.make_client()
+        client.attach()
+        with self.assertRaises(WpaCtrlTimeout):
+            client.request("STATUS", timeout=0.1)
+        self.assertFalse(client.attached)
 
 
 ## wpa_supplicant restarting under a supervisor binds a new socket at the same

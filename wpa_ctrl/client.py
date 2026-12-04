@@ -114,6 +114,11 @@ class WpaCtrl:
     #  Unsolicited events arriving while we wait are set aside for
     #  next_event() rather than mistaken for the reply - which is what
     #  makes a single attached connection usable for both, as wpa_cli does.
+    #
+    #  A timeout closes the connection, and the next request opens another.
+    #  Nothing in a reply says which command it answers, so a late one would
+    #  be taken for the next command's, and every reply after it for the
+    #  wrong command. An attached connection has to attach again
     # @param command the command text
     # @param timeout seconds to wait, or the connection default
     # @return the reply, trailing newline removed
@@ -131,13 +136,17 @@ class WpaCtrl:
                 self._events = []
             raise
         deadline = time.monotonic() + timeout
-        while True:
-            reply = self._transport.receive(remaining(deadline))
-            if not is_event(reply):
-                return reply.rstrip("\n")
-            self._events.append(parse_event(reply))
-            if remaining(deadline) <= 0:
-                raise WpaCtrlTimeout(f"{command!r}: only events arrived")
+        try:
+            while True:
+                reply = self._transport.receive(remaining(deadline))
+                if not is_event(reply):
+                    return reply.rstrip("\n")
+                self._events.append(parse_event(reply))
+                if remaining(deadline) <= 0:
+                    raise WpaCtrlTimeout(f"{command!r}: only events arrived")
+        except WpaCtrlTimeout:
+            self.close()
+            raise
 
     ## Send a command that answers OK or FAIL
     # @param command the command text

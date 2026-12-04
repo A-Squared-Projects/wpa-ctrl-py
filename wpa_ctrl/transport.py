@@ -66,6 +66,9 @@ def interface_path(ifname: str, ctrl_dir: str = DEFAULT_CTRL_DIR) -> str:
 #  being interleaved with events.
 class CtrlTransport:
 
+    ## Connections opened so far, to give each an address of its own
+    _opened = 0
+
     ## @param path control socket to talk to (an interface socket, or the
     #         global socket wpa_supplicant was started with via -g)
     #  @param client_dir writable directory for this client's own socket
@@ -102,8 +105,11 @@ class CtrlTransport:
             return
 
         # Unique per process and per connection: a process may hold several
-        # (one for commands, one attached for events)
-        name = f"wpa_ctrl_{os.getpid()}-{id(self)}"
+        # (one for commands, one attached for events). And never used again:
+        # the daemon answers an address, so a late reply to a connection that
+        # was closed would reach a new one that took its address
+        CtrlTransport._opened += 1
+        name = f"wpa_ctrl_{os.getpid()}-{id(self)}-{CtrlTransport._opened}"
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         client_path = None
         try:

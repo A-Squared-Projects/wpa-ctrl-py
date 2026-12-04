@@ -47,7 +47,8 @@ class FakeSupplicant:
                 try:
                     self._socket.sendto(reply.encode(), client)
                 except OSError:
-                    return
+                    # The client has gone. The daemon carries on
+                    continue
 
     ## Push an unsolicited event to the last client seen
     def send_event(self, message: str):
